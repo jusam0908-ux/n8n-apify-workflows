@@ -1,0 +1,182 @@
+{
+  "name": "Shopify Competitor Sale & Stock Monitor to Google Sheets (Proxy-Free)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Setup Guide (3 Steps)\n1. **Apify API Token**: Replace `YOUR_APIFY_API_TOKEN` in the **Scrape Competitor Shopify Catalog** HTTP Request node (`$5/mo` free credits = up to 5,000 products/month). Edit `storeUrls` to track your competitors.\n2. **Google Sheet**: Create a Google Sheet with headers: `date`, `storeDomain`, `title`, `vendor`, `currency`, `priceMin`, `discountPercent`, `inStock`, `productUrl` and select it in **Log Sales to Google Sheets**.\n3. **Activate**: Runs daily at 09:00 and logs any in-stock discounted items (`discountPercent >= 15%`).\n\nActor page: https://apify.com/postmodern_lutetium/shopify-catalog-price-scraper",
+        "height": 280,
+        "width": 540,
+        "color": 5
+      },
+      "id": "shp-note-1",
+      "name": "Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "shp-trigger-1",
+      "name": "Daily at 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/postmodern_lutetium~shopify-catalog-price-scraper/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_APIFY_API_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"storeUrls\": [\n    { \"url\": \"https://www.allbirds.com\" }\n  ],\n  \"maxProductsPerStore\": 250,\n  \"onlyOnSale\": true,\n  \"onlyInStock\": true,\n  \"detectCurrency\": true,\n  \"maxConcurrency\": 5\n}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "shp-http-1",
+      "name": "Scrape Competitor Shopify Catalog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        450,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-discount-15",
+              "leftValue": "={{ Number($json.discountPercent ?? 0) }}",
+              "rightValue": 15,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "shp-if-1",
+      "name": "Discount >= 15%?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        700,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sales",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date": "={{ $now.toISODate() }}",
+            "storeDomain": "={{ $json.storeDomain }}",
+            "title": "={{ $json.title }}",
+            "vendor": "={{ $json.vendor }}",
+            "currency": "={{ $json.currency }}",
+            "priceMin": "={{ $json.priceMin }}",
+            "discountPercent": "={{ $json.discountPercent }}",
+            "inStock": "={{ $json.inStock }}",
+            "productUrl": "={{ $json.productUrl }}"
+          }
+        }
+      },
+      "id": "shp-sheets-1",
+      "name": "Log Sales to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        950,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Daily at 09:00": {
+      "main": [
+        [
+          {
+            "node": "Scrape Competitor Shopify Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Competitor Shopify Catalog": {
+      "main": [
+        [
+          {
+            "node": "Discount >= 15%?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discount >= 15%?": {
+      "main": [
+        [
+          {
+            "node": "Log Sales to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

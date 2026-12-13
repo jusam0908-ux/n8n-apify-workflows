@@ -1,0 +1,187 @@
+{
+  "name": "Polymarket & Kalshi Odds & Arbitrage Telegram Alert (Free Public APIs)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Setup Guide (3 Steps)\n1. **Apify API Token**: Create a free Apify account ($5/mo free credits included) and copy your API token. Open the **Fetch Polymarket & Kalshi Feed** HTTP Request node and replace `YOUR_APIFY_API_TOKEN` in the `Authorization` header.\n2. **Telegram**: Connect your Telegram Bot credential in the **Send Telegram Alert** node and replace `YOUR_TELEGRAM_CHAT_ID`.\n3. **Activate**: Toggle the workflow Active. It checks every 30 minutes and alerts only on cross-exchange arbitrage spreads (`arbEdgePct >= 1%`) or sharp 24h probability swings (`>= 5¢`).\n\nActor page: https://apify.com/postmodern_lutetium/polymarket-kalshi-odds-arbitrage",
+        "height": 280,
+        "width": 520,
+        "color": 4
+      },
+      "id": "pmk-note-1",
+      "name": "Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "pmk-trigger-1",
+      "name": "Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/postmodern_lutetium~polymarket-kalshi-odds-arbitrage/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_APIFY_API_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"platforms\": [\"polymarket\", \"kalshi\"],\n  \"mode\": \"all_markets\",\n  \"minVolume24h\": 1000,\n  \"maxMarketsPerPlatform\": 100,\n  \"excludeKalshiParlays\": true,\n  \"enableArbitrageMatching\": true,\n  \"minArbitrageMatchScore\": 0.45,\n  \"minPriceDiffCents\": 2,\n  \"sortBy\": \"volume24h\"\n}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "pmk-http-1",
+      "name": "Fetch Polymarket & Kalshi Feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map((i) => i.json);\nconst arbMatches = [];\nconst bigMovers = [];\nconst seenPairs = new Set();\n\nfor (const m of items) {\n  if (typeof m.arbEdgePct === 'number' && m.arbEdgePct >= 1 && m.arbitrageMatch) {\n    const pairKey = [m.marketId, m.arbitrageMatch.counterpartId].sort().join('::');\n    if (!seenPairs.has(pairKey)) {\n      seenPairs.add(pairKey);\n      arbMatches.push(m);\n    }\n  }\n  if (typeof m.priceChange24hCents === 'number' && Math.abs(m.priceChange24hCents) >= 5) {\n    bigMovers.push(m);\n  }\n}\n\narbMatches.sort((a, b) => (b.arbEdgePct ?? 0) - (a.arbEdgePct ?? 0));\nbigMovers.sort((a, b) => Math.abs(b.priceChange24hCents ?? 0) - Math.abs(a.priceChange24hCents ?? 0));\n\nif (arbMatches.length === 0 && bigMovers.length === 0) {\n  return [{ json: { message: '' } }];\n}\n\nconst lines = ['*Polymarket + Kalshi Signal Update*', ''];\n\nif (arbMatches.length > 0) {\n  lines.push('*Cross-Exchange Arbitrage / Spreads*');\n  for (const m of arbMatches.slice(0, 5)) {\n    lines.push(\n      `- *${m.title}* (${m.category})\\n  Edge: *+${m.arbEdgePct}%* | Diff: ${m.priceDiffCents}¢\\n  ${m.arbitrageMatch.strategy}\\n  ${m.url}`\n    );\n  }\n  lines.push('');\n}\n\nif (bigMovers.length > 0) {\n  lines.push('*Biggest 24h Odds Swings (>=5¢)*');\n  for (const m of bigMovers.slice(0, 5)) {\n    const sign = m.priceChange24hCents > 0 ? '+' : '';\n    lines.push(\n      `- [${m.platform.toUpperCase()}] *${m.title}*\\n  YES: ${m.impliedProbPct}% (${sign}${m.priceChange24hCents}¢ / 24h) | 24h Vol: $${Math.round(m.volume24h ?? 0).toLocaleString()}\\n  ${m.url}`\n    );\n  }\n}\n\nreturn [{ json: { message: lines.join('\\n'), arbCount: arbMatches.length, moverCount: bigMovers.length } }];"
+      },
+      "id": "pmk-code-1",
+      "name": "Filter Arb & Big Swings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-non-empty-msg",
+              "leftValue": "={{ $json.message }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "pmk-if-1",
+      "name": "Has Signals?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        940,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "pmk-tg-1",
+      "name": "Send Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1180,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Fetch Polymarket & Kalshi Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Polymarket & Kalshi Feed": {
+      "main": [
+        [
+          {
+            "node": "Filter Arb & Big Swings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Arb & Big Swings": {
+      "main": [
+        [
+          {
+            "node": "Has Signals?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Signals?": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

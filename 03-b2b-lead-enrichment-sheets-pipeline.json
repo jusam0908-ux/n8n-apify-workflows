@@ -1,0 +1,229 @@
+{
+  "name": "B2B Lead Domain to Email, Ad-Pixel & Tech Stack Enricher (Google Sheets)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Setup Guide (3 Steps)\n1. **Input Google Sheet**: Create a sheet with a `Domains` tab (column header: `website`, e.g. `https://stripe.com`) and an `EnrichedLeads` tab (headers: `domain`, `primaryEmail`, `emailProvider`, `isRunningPaidAds`, `techCount`, `leadQualityScore`, `status`).\n2. **Apify API Token**: Replace `YOUR_APIFY_API_TOKEN` in **Enrich B2B Domains** (`$0.004 / domain` = up to 1,250 domains/month within Apify's free `$5` credit).\n3. **Run**: Click Test Workflow to read domains, filter high-intent leads (`leadQualityScore >= 60`), and save clean records.\n\nActor page: https://apify.com/postmodern_lutetium/b2b-contact-tech-enricher",
+        "height": 290,
+        "width": 560,
+        "color": 6
+      },
+      "id": "b2b-note-1",
+      "name": "Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        40
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b2b-trigger-1",
+      "name": "When clicking Execute workflow",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        180,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Domains",
+          "mode": "name"
+        }
+      },
+      "id": "b2b-sheets-read-1",
+      "name": "Read Target Domains",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        400,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst urls = [];\nfor (const r of rows) {\n  const raw = String(r.website || r.url || r.domain || '').trim();\n  if (!raw) continue;\n  const normalized = /^https?:\\/\\//i.test(raw) ? raw : `https://${raw}`;\n  urls.push({ url: normalized });\n}\nreturn [{ json: { urls, crawlContactPages: true, checkDns: true, maxConcurrency: 10 } }];"
+      },
+      "id": "b2b-code-1",
+      "name": "Format Apify RequestList",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/postmodern_lutetium~b2b-contact-tech-enricher/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_APIFY_API_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "b2b-http-1",
+      "name": "Enrich B2B Domains",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        860,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-lead-score-60",
+              "leftValue": "={{ Number($json.leadQualityScore ?? 0) }}",
+              "rightValue": 60,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "b2b-if-1",
+      "name": "High-Intent Lead (Score >= 60)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "EnrichedLeads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "domain": "={{ $json.domain }}",
+            "primaryEmail": "={{ $json.primaryEmail }}",
+            "emailProvider": "={{ $json.emailProvider }}",
+            "isRunningPaidAds": "={{ $json.isRunningPaidAds }}",
+            "techCount": "={{ $json.techCount }}",
+            "leadQualityScore": "={{ $json.leadQualityScore }}",
+            "status": "={{ $json.status }}"
+          }
+        }
+      },
+      "id": "b2b-sheets-write-1",
+      "name": "Save Enriched Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1340,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "When clicking Execute workflow": {
+      "main": [
+        [
+          {
+            "node": "Read Target Domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Target Domains": {
+      "main": [
+        [
+          {
+            "node": "Format Apify RequestList",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Apify RequestList": {
+      "main": [
+        [
+          {
+            "node": "Enrich B2B Domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich B2B Domains": {
+      "main": [
+        [
+          {
+            "node": "High-Intent Lead (Score >= 60)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High-Intent Lead (Score >= 60)?": {
+      "main": [
+        [
+          {
+            "node": "Save Enriched Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
